@@ -1,0 +1,2062 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>電台檔次來電分析系統 v1.8</title>
+    <link href="https://cdn.jsdelivr.net/npm/tailwindcss@2.2.19/dist/tailwind.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fortawesome/fontawesome-free@6.4.0/css/all.min.css">
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+    <style>
+        .chart-container { height: 300px; }
+        .mini-chart { height: 200px; }
+        .data-table { max-height: 250px; overflow-y: auto; }
+        .filter-section { max-height: 200px; overflow-y: auto; }
+        .print-friendly { page-break-inside: avoid; }
+        .scrollbar-thin::-webkit-scrollbar { width: 4px; }
+        .scrollbar-thin::-webkit-scrollbar-track { background: #f1f1f1; }
+        .scrollbar-thin::-webkit-scrollbar-thumb { background: #888; border-radius: 2px; }
+        
+        .date-mode-btn {
+            padding: 4px 8px;
+            margin: 0 15px 10px 0;
+            font-size: 14px;
+            border: 2px solid #d1d5db;
+            border-radius: 8px;
+            background-color: #ffffff;
+            color: #374151;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            font-weight: 500;
+            user-select: none;
+            display: inline-block;
+        }
+        .date-mode-btn:hover {
+            border-color: #3b82f6;
+            background-color: #eff6ff;
+        }
+        .date-mode-btn.active {
+            background-color: #3b82f6;
+            color: #ffffff;
+            border-color: #3b82f6;
+            box-shadow: 0 2px 4px rgba(59, 130, 246, 0.3);
+        }
+        
+        .station-btn, .product-btn, .host-btn {
+            padding: 4px 8px;
+            margin: 4px;
+            font-size: 13px;
+            border: 2px solid #d1d5db;
+            border-radius: 8px;
+            background-color: #ffffff;
+            color: #374151;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            text-align: center;
+            font-weight: 500;
+            user-select: none;
+            display: inline-block;
+            width: 100%;
+            height: 100%;
+            box-sizing: border-box;
+            position: relative;
+        }
+        
+        /* 確保整個按鈕區域都可以點擊 */
+        .station-btn *, .product-btn *, .host-btn * {
+            pointer-events: none;
+        }
+        
+        .station-btn {
+            min-width: calc(20% - 8px);
+        }
+        
+        .product-btn, .host-btn {
+            min-width: calc(25% - 8px);
+        }
+        
+        .station-btn:hover, .product-btn:hover, .host-btn:hover {
+            border-color: #10b981;
+            background-color: #f0fdf4;
+            transform: translateY(-1px);
+        }
+        
+        /* 個別選中的按鈕 - 綠色 */
+        .station-btn.selected:not(.all-btn), .product-btn.selected:not(.all-btn), .host-btn.selected:not(.all-btn) {
+            background-color: #10b981 !important;
+            color: #ffffff !important;
+            border-color: #10b981 !important;
+            box-shadow: 0 4px 8px rgba(16, 185, 129, 0.3);
+            transform: translateY(-1px);
+        }
+        
+        /* 全部按鈕選中狀態 - 藍色 */
+        .station-btn.all-btn.selected, .product-btn.all-btn.selected, .host-btn.all-btn.selected {
+            background-color: #3b82f6 !important;
+            color: #ffffff !important;
+            border-color: #3b82f6 !important;
+            box-shadow: 0 4px 8px rgba(59, 130, 246, 0.3);
+        }
+        
+        /* 全部按鈕未選中狀態 - 白色底 */
+        .station-btn.all-btn:not(.selected), .product-btn.all-btn:not(.selected), .host-btn.all-btn:not(.selected) {
+            background-color: #ffffff !important;
+            color: #374151 !important;
+            border-color: #d1d5db !important;
+        }
+        
+        .station-btn.all-btn:hover, .product-btn.all-btn:hover, .host-btn.all-btn:hover {
+            background-color: #eff6ff !important;
+            border-color: #3b82f6 !important;
+        }
+        
+        .station-grid {
+            display: grid;
+            grid-template-columns: repeat(5, 1fr);
+            gap: 8px;
+        }
+        
+        .product-grid, .host-grid {
+            display: grid;
+            grid-template-columns: repeat(4, 1fr);
+            gap: 8px;
+        }
+
+        .filter-collapsed {
+            display: none;
+        }
+
+        .filter-summary-container {
+            display: flex;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 12px;
+            padding: 12px 24px;
+            border-radius: 12px;
+            border: 2px solid #e5e7eb;
+            background: #ffffff;
+            box-shadow: 0 2px 10px rgba(0, 0, 0, 0.1);
+            min-height: 60px;
+        }
+
+        .filter-summary-left, .filter-summary-right {
+            flex: 1;
+            min-width: 200px;
+            background: #ffffff;
+            padding: 8px 12px;
+            border-radius: 8px;
+            border: 1px solid #e5e7eb;
+            font-size: 13px;
+            line-height: 1.3;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+
+        .filter-summary-center {
+            flex-shrink: 0;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            border: none;
+            padding: 12px 20px;
+            border-radius: 8px;
+            cursor: pointer;
+            box-shadow: 0 2px 8px rgba(102, 126, 234, 0.3);
+            transition: all 0.3s ease;
+            user-select: none;
+            font-weight: 600;
+            font-size: 14px;
+            min-width: 80px;
+            text-align: center;
+        }
+
+        .filter-summary-center:hover {
+            transform: translateY(-1px);
+            box-shadow: 0 4px 12px rgba(102, 126, 234, 0.4);
+        }
+
+        .filter-summary-item {
+            display: inline-block;
+            margin-right: 16px;
+        }
+
+        .filter-summary-label {
+            font-weight: 600;
+            color: #374151;
+            margin-right: 4px;
+        }
+
+        .filter-summary-value {
+            font-weight: 400;
+            color: #6b7280;
+        }
+
+        /* 週模式特殊樣式 - 改為上下排列 */
+        .week-selector {
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+            align-items: stretch;
+        }
+
+        .week-input-row {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .week-input-label {
+            font-size: 12px;
+            color: #6b7280;
+            font-weight: 500;
+            min-width: 60px;
+            flex-shrink: 0;
+        }
+
+        .week-input-field {
+            flex: 1;
+        }
+
+        /* 關鍵字搜尋區域樣式 */
+        .keyword-search-container {
+            display: flex;
+            gap: 8px;
+            align-items: center;
+        }
+
+        .keyword-search-input {
+            flex: 1;
+        }
+
+        .keyword-submit-btn {
+            background-color: #3b82f6;
+            color: white;
+            border: none;
+            padding: 6px 12px;
+            border-radius: 6px;
+            cursor: pointer;
+            font-size: 12px;
+            font-weight: 500;
+            transition: all 0.3s ease;
+            white-space: nowrap;
+        }
+
+        .keyword-submit-btn:hover {
+            background-color: #2563eb;
+            transform: translateY(-1px);
+            box-shadow: 0 2px 4px rgba(59, 130, 246, 0.3);
+        }
+
+        .keyword-submit-btn:active {
+            transform: translateY(0);
+        }
+
+        /* 響應式設計 - 小螢幕時允許折行 */
+        @media (max-width: 768px) {
+            .filter-grid {
+                grid-template-columns: 1fr !important;
+            }
+            
+            .station-grid {
+                grid-template-columns: repeat(3, 1fr);
+            }
+            
+            .product-grid, .host-grid {
+                grid-template-columns: repeat(2, 1fr);
+            }
+
+            .filter-summary-container {
+                flex-direction: column;
+                gap: 8px;
+                padding: 16px;
+                text-align: center;
+            }
+
+            .filter-summary-left, .filter-summary-right {
+                width: 100%;
+                min-width: unset;
+                white-space: normal;
+            }
+
+            .filter-summary-center {
+                width: 100%;
+                order: -1;
+            }
+
+            .filter-summary-item {
+                display: block;
+                margin-right: 0;
+                margin-bottom: 4px;
+            }
+
+            .keyword-search-container {
+                flex-direction: column;
+                gap: 6px;
+            }
+            
+            .keyword-search-input {
+                width: 100%;
+            }
+            
+            .keyword-submit-btn {
+                width: 100%;
+            }
+        }
+
+        /* 確保在寬螢幕時所有內容在一行 */
+        @media (min-width: 769px) {
+            .filter-summary-container {
+                flex-wrap: nowrap;
+            }
+            
+            .filter-summary-left {
+                display: flex;
+                align-items: center;
+                gap: 16px;
+            }
+            
+            .filter-summary-right {
+                display: flex;
+                align-items: center;
+                gap: 16px;
+            }
+            
+            .filter-summary-item {
+                flex-shrink: 0;
+                margin-right: 0;
+            }
+        }
+
+        /* 關鍵字搜尋輸入框樣式 */
+        .keyword-input-highlight {
+            border-color: #f59e0b !important;
+            box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.1) !important;
+        }
+    </style>
+</head>
+<body class="bg-gray-50 text-sm">
+    <div class="container mx-auto p-4">
+        <!-- Header -->
+        <div class="bg-white rounded-lg shadow-md p-4 mb-4 print-friendly">
+            <div class="flex items-center justify-between">
+                <div>
+                    <h1 class="text-2xl font-bold text-gray-800"><i class="fas fa-chart-bar mr-2"></i>電台檔次來電分析系統</h1>
+                    <p class="text-gray-600 text-sm">支援多維度查詢、KPI分析、視覺化報表</p>
+                </div>
+                <div class="text-right">
+                    <div id="dataStatus" class="text-sm text-gray-500">未載入資料</div>
+                    <div id="lastUpdate" class="text-xs text-gray-400"></div>
+                </div>
+            </div>
+        </div>
+
+        <!-- File Upload -->
+        <div class="bg-white rounded-lg shadow-md p-4 mb-4 print-friendly">
+            <div class="flex items-center space-x-4">
+                <div class="flex-1">
+                    <label class="block text-sm font-medium text-gray-700 mb-2">
+                        <i class="fas fa-upload mr-1"></i>上傳Excel檔案 (call_data.xlsx)
+                    </label>
+                    <input type="file" id="fileInput" accept=".xlsx,.xls" class="block w-full text-sm text-gray-500 file:mr-4 file:py-2 file:px-4 file:rounded-md file:border-0 file:text-sm file:font-medium file:bg-blue-50 file:text-blue-700 hover:file:bg-blue-100">
+                </div>
+                <button id="loadSampleData" class="px-4 py-2 bg-green-500 text-white rounded-md hover:bg-green-600 text-sm">
+                    <i class="fas fa-database mr-1"></i>載入示例資料
+                </button>
+            </div>
+        </div>
+
+        <!-- Filter Summary (shown when collapsed) -->
+        <div id="filterSummary" class="mb-4 hidden">
+            <div class="filter-summary-container">
+                <div class="filter-summary-left">
+                    <div class="filter-summary-item">
+                        <span class="filter-summary-label">日期範圍:</span>
+                        <span class="filter-summary-value" id="dateRangeSummary">-</span>
+                    </div>
+                    <div class="filter-summary-item">
+                        <span class="filter-summary-label">電台:</span>
+                        <span class="filter-summary-value" id="stationSummary">-</span>
+                    </div>
+                </div>
+                <button class="filter-summary-center" id="expandFiltersBtn">
+                    <i class="fas fa-filter mr-1"></i>篩選
+                    <div style="font-size: 10px; margin-top: 2px; opacity: 0.8;">
+                        <i class="fas fa-chevron-down"></i>
+                    </div>
+                </button>
+                <div class="filter-summary-right">
+                    <div class="filter-summary-item">
+                        <span class="filter-summary-label">產品:</span>
+                        <span class="filter-summary-value" id="productSummary">-</span>
+                    </div>
+                    <div class="filter-summary-item">
+                        <span class="filter-summary-label">主持人:</span>
+                        <span class="filter-summary-value" id="hostSummary">-</span>
+                    </div>
+                    <div class="filter-summary-item">
+                        <span class="filter-summary-label">關鍵字:</span>
+                        <span class="filter-summary-value" id="keywordSummary">-</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Filter Cards Row -->
+        <div id="filterCards" class="hidden mb-4">
+            <div class="grid grid-cols-1 md:grid-cols-4 gap-4 filter-grid">
+                
+                <!-- Date Range Filter Card -->
+                <div class="bg-white rounded-lg shadow-md p-4 print-friendly">
+                    <h3 class="text-lg font-semibold mb-3"><i class="fas fa-calendar mr-2"></i>日期範圍</h3>
+                    
+                    <!-- 日期模式切換按鈕 -->
+                    <div class="flex mb-3">
+                        <button class="date-mode-btn active" data-mode="day">日</button>
+                        <button class="date-mode-btn" data-mode="week">週</button>
+                        <button class="date-mode-btn" data-mode="month">月</button>
+                        <button class="date-mode-btn" data-mode="year">年</button>
+                    </div>
+                    
+                    <!-- 日期輸入區域 -->
+                    <div id="dateInputs">
+                        <!-- 日模式 (預設) -->
+                        <div id="dayMode" class="date-input-mode">
+                            <div class="flex space-x-2">
+                                <input type="text" id="startDateDay" placeholder="114.01.01" class="flex-1 text-xs border border-gray-300 rounded px-2 py-1">
+                                <input type="text" id="endDateDay" placeholder="114.12.31" class="flex-1 text-xs border border-gray-300 rounded px-2 py-1">
+                            </div>
+                        </div>
+                        
+                        <!-- 週模式 - 改為上下排列 -->
+                        <div id="weekMode" class="date-input-mode hidden">
+                            <div class="week-selector">
+                                <div class="week-input-row">
+                                    <div class="week-input-label">起始日期</div>
+                                    <input type="text" id="startDateWeek" placeholder="114.08.11" class="week-input-field text-xs border border-gray-300 rounded px-2 py-1">
+                                </div>
+                                <div class="week-input-row">
+                                    <div class="week-input-label">結束日期</div>
+                                    <input type="text" id="endDateWeek" placeholder="114.08.17" class="week-input-field text-xs border border-gray-300 rounded px-2 py-1">
+                                </div>
+                            </div>
+                        </div>
+                        
+                        <!-- 月模式 -->
+                        <div id="monthMode" class="date-input-mode hidden">
+                            <div class="flex space-x-2">
+                                <input type="text" id="startDateMonth" placeholder="114.08" class="flex-1 text-xs border border-gray-300 rounded px-2 py-1">
+                                <input type="text" id="endDateMonth" placeholder="114.08" class="flex-1 text-xs border border-gray-300 rounded px-2 py-1">
+                            </div>
+                        </div>
+                        
+                        <!-- 年模式 -->
+                        <div id="yearMode" class="date-input-mode hidden">
+                            <div class="flex space-x-2">
+                                <input type="text" id="startDateYear" placeholder="114" class="flex-1 text-xs border border-gray-300 rounded px-2 py-1">
+                                <input type="text" id="endDateYear" placeholder="114" class="flex-1 text-xs border border-gray-300 rounded px-2 py-1">
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Station Filter Card -->
+                <div class="bg-white rounded-lg shadow-md p-4 print-friendly">
+                    <h3 class="text-lg font-semibold mb-3"><i class="fas fa-radio mr-2"></i>電台</h3>
+                    <div id="stationButtons" class="station-grid">
+                        <!-- 電台按鈕將在這裡動態生成 -->
+                    </div>
+                </div>
+
+                <!-- Product Filter Card -->
+                <div class="bg-white rounded-lg shadow-md p-4 print-friendly">
+                    <h3 class="text-lg font-semibold mb-3"><i class="fas fa-box mr-2"></i>產品</h3>
+                    <div id="productButtons" class="product-grid">
+                        <!-- 產品按鈕將在這裡動態生成 -->
+                    </div>
+                </div>
+
+                <!-- Host and Keywords Filter Card -->
+                <div class="bg-white rounded-lg shadow-md p-4 print-friendly">
+                    <h3 class="text-lg font-semibold mb-3"><i class="fas fa-search mr-2"></i>主特人 & 關鍵字搜尋</h3>
+                    <div class="space-y-3">
+                        <!-- 主持人多選按鈕 (不顯示標題) -->
+                        <div id="hostButtons" class="host-grid">
+                            <!-- 主持人按鈕將在這裡動態生成 -->
+                        </div>
+                        <!-- 關鍵字搜尋 -->
+                        <div>
+                            <label class="block text-xs font-medium text-gray-700 mb-1">關鍵字搜尋</label>
+                            <div class="keyword-search-container">
+                                <input type="text" id="keywordSearch" placeholder="輸入關鍵字..." class="keyword-search-input text-xs border border-gray-300 rounded px-2 py-1">
+                                <button id="keywordSubmitBtn" class="keyword-submit-btn">
+                                    <i class="fas fa-paper-plane mr-1"></i>送出
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Filter Action Buttons -->
+            <div class="flex justify-center space-x-4 mt-4">
+                <button id="applyFilters" class="bg-blue-500 text-white px-6 py-2 rounded-lg text-sm font-medium hover:bg-blue-600 transition-colors">
+                    <i class="fas fa-search mr-1"></i>套用篩選
+                </button>
+                <button id="resetFilters" class="bg-gray-500 text-white px-6 py-2 rounded-lg text-sm font-medium hover:bg-gray-600 transition-colors">
+                    <i class="fas fa-undo mr-1"></i>重置
+                </button>
+            </div>
+        </div>
+
+        <!-- KPI Dashboard -->
+        <div id="kpiDashboard" class="hidden mb-4 print-friendly">
+            <div class="grid grid-cols-2 md:grid-cols-4 gap-4">
+                <div class="bg-white p-4 rounded-lg shadow-md">
+                    <div class="flex items-center justify-between">
+                        <div>
+                            <p class="text-xs text-gray-500">總進線單量</p>
+                            <p id="totalCalls" class="text-xl font-bold text-blue-600">0</p>
+                        </div>
+                        <i class="fas fa-phone text-2xl text-blue-400"></i>
+                    </div>
+                </div>
+                <div class="bg-white p-4 rounded-lg shadow-md">
+                    <div class="flex items-center justify-between">
+                        <div>
+                            <p class="text-xs text-gray-500">總成交單量</p>
+                            <p id="totalDeals" class="text-xl font-bold text-green-600">0</p>
+                        </div>
+                        <i class="fas fa-handshake text-2xl text-green-400"></i>
+                    </div>
+                </div>
+                <div class="bg-white p-4 rounded-lg shadow-md">
+                    <div class="flex items-center justify-between">
+                        <div>
+                            <p class="text-xs text-gray-500">總成交金額</p>
+                            <p id="totalAmount" class="text-xl font-bold text-purple-600">$0</p>
+                        </div>
+                        <i class="fas fa-dollar-sign text-2xl text-purple-400"></i>
+                    </div>
+                </div>
+                <div class="bg-white p-4 rounded-lg shadow-md">
+                    <div class="flex items-center justify-between">
+                        <div>
+                            <p class="text-xs text-gray-500">整體成交率</p>
+                            <p id="totalRate" class="text-xl font-bold text-orange-600">0%</p>
+                        </div>
+                        <i class="fas fa-percentage text-2xl text-orange-400"></i>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Charts and Analysis -->
+        <div id="mainContent" class="hidden">
+            <!-- First Row Charts -->
+            <div class="grid grid-cols-1 lg:grid-cols-2 gap-4 mb-4">
+                <!-- Station Performance Chart -->
+                <div class="bg-white rounded-lg shadow-md p-4 print-friendly">
+                    <h3 class="text-lg font-semibold mb-3"><i class="fas fa-radio mr-2"></i>電台績效分析</h3>
+                    <div class="chart-container">
+                        <canvas id="stationChart"></canvas>
+                    </div>
+                </div>
+
+                <!-- Product Analysis Chart -->
+                <div class="bg-white rounded-lg shadow-md p-4 print-friendly">
+                    <h3 class="text-lg font-semibold mb-3"><i class="fas fa-box mr-2"></i>產品銷售分析</h3>
+                    <div class="chart-container">
+                        <canvas id="productChart"></canvas>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Second Row Charts -->
+            <div class="grid grid-cols-1 lg:grid-cols-2 gap-4 mb-4">
+                <!-- Time Trend Chart -->
+                <div class="bg-white rounded-lg shadow-md p-4 print-friendly">
+                    <h3 class="text-lg font-semibold mb-3"><i class="fas fa-chart-line mr-2"></i>時間趨勢分析</h3>
+                    <div class="chart-container">
+                        <canvas id="trendChart"></canvas>
+                    </div>
+                </div>
+
+                <!-- Conversion Rate Chart -->
+                <div class="bg-white rounded-lg shadow-md p-4 print-friendly">
+                    <h3 class="text-lg font-semibold mb-3"><i class="fas fa-percent mr-2"></i>成交率分析</h3>
+                    <div class="chart-container">
+                        <canvas id="conversionChart"></canvas>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Data Tables Row -->
+            <div class="grid grid-cols-1 lg:grid-cols-2 gap-4 mb-4">
+                <!-- Top Products Table -->
+                <div class="bg-white rounded-lg shadow-md p-4 print-friendly">
+                    <h3 class="text-lg font-semibold mb-3"><i class="fas fa-trophy mr-2"></i>產品銷售排行</h3>
+                    <div class="data-table scrollbar-thin">
+                        <table class="w-full text-xs">
+                            <thead class="bg-gray-50 sticky top-0">
+                                <tr>
+                                    <th class="px-2 py-1 text-left">排名</th>
+                                    <th class="px-2 py-1 text-left">產品名稱</th>
+                                    <th class="px-2 py-1 text-right">成交金額</th>
+                                    <th class="px-2 py-1 text-right">成交量</th>
+                                </tr>
+                            </thead>
+                            <tbody id="topProductsTable">
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <!-- Station Performance Table -->
+                <div class="bg-white rounded-lg shadow-md p-4 print-friendly">
+                    <h3 class="text-lg font-semibold mb-3"><i class="fas fa-signal mr-2"></i>電台績效詳情</h3>
+                    <div class="data-table scrollbar-thin">
+                        <table class="w-full text-xs">
+                            <thead class="bg-gray-50 sticky top-0">
+                                <tr>
+                                    <th class="px-2 py-1 text-left">電台</th>
+                                    <th class="px-2 py-1 text-right">進線量</th>
+                                    <th class="px-2 py-1 text-right">成交量</th>
+                                    <th class="px-2 py-1 text-right">成交率</th>
+                                </tr>
+                            </thead>
+                            <tbody id="stationPerformanceTable">
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Export Options -->
+            <div class="bg-white rounded-lg shadow-md p-4 print-friendly">
+                <h3 class="text-lg font-semibold mb-3"><i class="fas fa-download mr-2"></i>匯出選項</h3>
+                <div class="flex space-x-4">
+                    <button id="exportExcel" class="bg-green-500 text-white px-4 py-2 rounded text-sm hover:bg-green-600">
+                        <i class="fas fa-file-excel mr-1"></i>匯出Excel
+                    </button>
+                    <button id="exportCSV" class="bg-blue-500 text-white px-4 py-2 rounded text-sm hover:bg-blue-600">
+                        <i class="fas fa-file-csv mr-1"></i>匯出CSV
+                    </button>
+                    <div class="text-xs text-gray-500 flex items-center">
+                        <i class="fas fa-info-circle mr-1"></i>
+                        PDF匯出請使用瀏覽器右上角的列印功能
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // Global variables
+        let rawData = [];
+        let filteredData = [];
+        let charts = {};
+        let selectedStations = [];
+        let selectedProducts = [];
+        let selectedHosts = [];
+        let currentDateMode = 'day';
+        let isFilterCollapsed = false;
+        let allStations = [];
+        let allProducts = [];
+        let allHosts = [];
+        let availableHosts = []; // 當前可用的主持人列表
+        let availableProducts = []; // 當前可用的產品列表
+        let stationHostMapping = {}; // 電台與主持人的對應關係
+        let stationProductMapping = {}; // 電台與產品的對應關係
+        let hostProductMapping = {}; // 主持人與產品的對應關係
+        let isKeywordMode = false; // 是否處於關鍵字模式
+
+        // Initialize
+        document.addEventListener('DOMContentLoaded', function() {
+            initializeEventListeners();
+            setTodayDefaults();
+        });
+
+        function initializeEventListeners() {
+            document.getElementById('fileInput').addEventListener('change', handleFileUpload);
+            document.getElementById('loadSampleData').addEventListener('click', loadSampleData);
+            document.getElementById('applyFilters').addEventListener('click', applyFilters);
+            document.getElementById('resetFilters').addEventListener('click', resetFilters);
+            document.getElementById('exportExcel').addEventListener('click', exportToExcel);
+            document.getElementById('exportCSV').addEventListener('click', exportToCSV);
+            document.getElementById('expandFiltersBtn').addEventListener('click', toggleFilterVisibility);
+
+            // 關鍵字搜尋事件監聽器 - 修改為按Enter或點擊送出才觸發
+            const keywordInput = document.getElementById('keywordSearch');
+            const keywordSubmitBtn = document.getElementById('keywordSubmitBtn');
+
+            // 移除即時搜尋，只在按Enter或點擊送出時觸發
+            keywordInput.addEventListener('keydown', function(e) {
+                if (e.key === 'Enter') {
+                    e.preventDefault();
+                    handleKeywordSubmit();
+                }
+            });
+
+            keywordSubmitBtn.addEventListener('click', function(e) {
+                e.preventDefault();
+                handleKeywordSubmit();
+            });
+
+            // 保留焦點效果
+            keywordInput.addEventListener('focus', function() {
+                this.classList.add('keyword-input-highlight');
+            });
+            keywordInput.addEventListener('blur', function() {
+                this.classList.remove('keyword-input-highlight');
+            });
+
+            // 日期模式切換事件
+            document.querySelectorAll('.date-mode-btn').forEach(btn => {
+                btn.addEventListener('click', function() {
+                    switchDateMode(this.dataset.mode);
+                });
+            });
+        }
+
+        function handleKeywordSubmit() {
+            const keyword = document.getElementById('keywordSearch').value.trim();
+            
+            if (keyword.length > 0) {
+                // 進入關鍵字模式
+                if (!isKeywordMode) {
+                    isKeywordMode = true;
+                }
+                updateHostOptionsForKeyword(keyword);
+            } else {
+                // 退出關鍵字模式，恢復電台篩選模式
+                if (isKeywordMode) {
+                    isKeywordMode = false;
+                    updateHostOptionsForStationChange();
+                }
+            }
+        }
+
+        function updateHostOptionsForKeyword(keyword) {
+            if (!keyword) return;
+            
+            const keywordLower = keyword.toLowerCase();
+            
+            // 從所有主持人中篩選包含關鍵字的主持人
+            const matchedHosts = allHosts.filter(host => 
+                host.toLowerCase().includes(keywordLower)
+            );
+            
+            // 更新可用主持人列表
+            availableHosts = matchedHosts;
+            
+            // 重新生成主持人按鈕
+            populateHostButtons(availableHosts);
+            
+            // 如果有匹配的主持人，自動選中「全部」
+            if (matchedHosts.length > 0) {
+                const hostAllButton = document.querySelector('[data-host="all"]');
+                if (hostAllButton) {
+                    hostAllButton.classList.add('selected');
+                }
+                selectedHosts = [...availableHosts];
+            } else {
+                // 如果沒有匹配的主持人，清空選擇
+                selectedHosts = [];
+            }
+        }
+
+        function setTodayDefaults() {
+            const today = new Date();
+            const currentROCYear = today.getFullYear() - 1911; // 民國年
+            const currentMonth = today.getMonth() + 1;
+            const currentDay = today.getDate();
+
+            // 計算本週的開始和結束日期
+            const startOfWeek = new Date(today);
+            startOfWeek.setDate(today.getDate() - today.getDay() + 1); // 週一
+            const endOfWeek = new Date(startOfWeek);
+            endOfWeek.setDate(startOfWeek.getDate() + 6); // 週日
+
+            // 設置各模式的預設值（民國年格式）
+            // 日模式：當天
+            document.getElementById('startDateDay').value = `${currentROCYear}.${String(currentMonth).padStart(2, '0')}.${String(currentDay).padStart(2, '0')}`;
+            document.getElementById('endDateDay').value = `${currentROCYear}.${String(currentMonth).padStart(2, '0')}.${String(currentDay).padStart(2, '0')}`;
+
+            // 週模式：本週
+            const startWeekROCYear = startOfWeek.getFullYear() - 1911;
+            const endWeekROCYear = endOfWeek.getFullYear() - 1911;
+            document.getElementById('startDateWeek').value = `${startWeekROCYear}.${String(startOfWeek.getMonth() + 1).padStart(2, '0')}.${String(startOfWeek.getDate()).padStart(2, '0')}`;
+            document.getElementById('endDateWeek').value = `${endWeekROCYear}.${String(endOfWeek.getMonth() + 1).padStart(2, '0')}.${String(endOfWeek.getDate()).padStart(2, '0')}`;
+
+            // 月模式：本月（只顯示年月）
+            document.getElementById('startDateMonth').value = `${currentROCYear}.${String(currentMonth).padStart(2, '0')}`;
+            document.getElementById('endDateMonth').value = `${currentROCYear}.${String(currentMonth).padStart(2, '0')}`;
+
+            // 年模式：今年
+            document.getElementById('startDateYear').value = `${currentROCYear}`;
+            document.getElementById('endDateYear').value = `${currentROCYear}`;
+        }
+
+        function switchDateMode(mode) {
+            currentDateMode = mode;
+            
+            // 更新按鈕狀態
+            document.querySelectorAll('.date-mode-btn').forEach(btn => {
+                btn.classList.remove('active');
+            });
+            document.querySelector(`[data-mode="${mode}"]`).classList.add('active');
+
+            // 顯示對應的輸入模式
+            document.querySelectorAll('.date-input-mode').forEach(div => {
+                div.classList.add('hidden');
+            });
+            document.getElementById(`${mode}Mode`).classList.remove('hidden');
+
+            // 重新設置對應模式的預設值
+            setTodayDefaults();
+        }
+
+        function toggleFilterVisibility() {
+            const filterCards = document.getElementById('filterCards');
+            const filterSummary = document.getElementById('filterSummary');
+
+            isFilterCollapsed = !isFilterCollapsed;
+
+            if (isFilterCollapsed) {
+                filterCards.classList.add('hidden');
+                filterSummary.classList.remove('hidden');
+            } else {
+                filterCards.classList.remove('hidden');
+                filterSummary.classList.add('hidden');
+            }
+        }
+
+        function generateFilterSummary() {
+            // 生成日期範圍摘要
+            const { startDate, endDate } = getDateRange();
+            let dateRangeText = '';
+            
+            if (currentDateMode === 'day') {
+                const startDateStr = document.getElementById('startDateDay').value;
+                const endDateStr = document.getElementById('endDateDay').value;
+                if (startDateStr === endDateStr) {
+                    dateRangeText = startDateStr;
+                } else {
+                    dateRangeText = `${startDateStr} ~ ${endDateStr}`;
+                }
+            } else if (currentDateMode === 'week') {
+                const startDateStr = document.getElementById('startDateWeek').value;
+                const endDateStr = document.getElementById('endDateWeek').value;
+                dateRangeText = `${startDateStr} ~ ${endDateStr}`;
+            } else if (currentDateMode === 'month') {
+                const startDateStr = document.getElementById('startDateMonth').value;
+                const endDateStr = document.getElementById('endDateMonth').value;
+                if (startDateStr === endDateStr) {
+                    dateRangeText = startDateStr;
+                } else {
+                    dateRangeText = `${startDateStr} ~ ${endDateStr}`;
+                }
+            } else if (currentDateMode === 'year') {
+                const startDateStr = document.getElementById('startDateYear').value;
+                const endDateStr = document.getElementById('endDateYear').value;
+                if (startDateStr === endDateStr) {
+                    dateRangeText = `${startDateStr}年`;
+                } else {
+                    dateRangeText = `${startDateStr}年 ~ ${endDateStr}年`;
+                }
+            }
+
+            // 獲取當前選中的電台
+            const currentSelectedStations = getSelectedStations();
+            let stationText = '';
+            if (currentSelectedStations.length === 0 || isAllStationsSelected()) {
+                stationText = '全部';
+            } else if (currentSelectedStations.length <= 3) {
+                stationText = currentSelectedStations.join(',');
+            } else {
+                stationText = `${currentSelectedStations.slice(0, 3).join(',')}等${currentSelectedStations.length}個`;
+            }
+
+            // 獲取當前選中的產品
+            const currentSelectedProducts = getSelectedProducts();
+            let productText = '';
+            if (currentSelectedProducts.length === 0 || isAllProductsSelected()) {
+                productText = '全部';
+            } else if (currentSelectedProducts.length <= 3) {
+                productText = currentSelectedProducts.join(',');
+            } else {
+                productText = `${currentSelectedProducts.slice(0, 3).join(',')}等${currentSelectedProducts.length}個`;
+            }
+
+            // 獲取當前選中的主持人
+            const currentSelectedHosts = getSelectedHosts();
+            let hostText = '';
+            if (currentSelectedHosts.length === 0 || isAllHostsSelected()) {
+                hostText = '全部';
+            } else if (currentSelectedHosts.length <= 3) {
+                hostText = currentSelectedHosts.join(',');
+            } else {
+                hostText = `${currentSelectedHosts.slice(0, 3).join(',')}等${currentSelectedHosts.length}個`;
+            }
+
+            // 生成關鍵字摘要
+            const keyword = document.getElementById('keywordSearch').value;
+            let keywordText = keyword ? keyword : '無';
+
+            // 更新摘要顯示
+            document.getElementById('dateRangeSummary').textContent = dateRangeText || '-';
+            document.getElementById('stationSummary').textContent = stationText;
+            document.getElementById('productSummary').textContent = productText;
+            document.getElementById('hostSummary').textContent = hostText;
+            document.getElementById('keywordSummary').textContent = keywordText;
+        }
+
+        // 檢查是否全部電台被選中
+        function isAllStationsSelected() {
+            const allBtn = document.querySelector('[data-station="all"]');
+            return allBtn && allBtn.classList.contains('selected');
+        }
+
+        // 檢查是否全部產品被選中
+        function isAllProductsSelected() {
+            const allBtn = document.querySelector('[data-product="all"]');
+            return allBtn && allBtn.classList.contains('selected');
+        }
+
+        // 檢查是否全部主持人被選中
+        function isAllHostsSelected() {
+            const allBtn = document.querySelector('[data-host="all"]');
+            return allBtn && allBtn.classList.contains('selected');
+        }
+
+        // 新增函數：獲取當前選中的電台
+        function getSelectedStations() {
+            const selectedStations = [];
+            
+            if (isAllStationsSelected()) {
+                return [...allStations]; // 如果「全部」被選中，返回所有電台
+            }
+            
+            document.querySelectorAll('.station-btn:not(.all-btn)').forEach(btn => {
+                if (btn.classList.contains('selected')) {
+                    selectedStations.push(btn.dataset.station);
+                }
+            });
+            
+            return selectedStations;
+        }
+
+        // 新增函數：獲取當前選中的產品
+        function getSelectedProducts() {
+            const selectedProducts = [];
+            
+            if (isAllProductsSelected()) {
+                return [...availableProducts]; // 如果「全部」被選中，返回當前可用的產品
+            }
+            
+            document.querySelectorAll('.product-btn:not(.all-btn)').forEach(btn => {
+                if (btn.classList.contains('selected')) {
+                    selectedProducts.push(btn.dataset.product);
+                }
+            });
+            
+            return selectedProducts;
+        }
+
+        // 新增函數：獲取當前選中的主持人
+        function getSelectedHosts() {
+            const selectedHosts = [];
+            
+            if (isAllHostsSelected()) {
+                return [...availableHosts]; // 如果「全部」被選中，返回當前可用的主持人
+            }
+            
+            document.querySelectorAll('.host-btn:not(.all-btn)').forEach(btn => {
+                if (btn.classList.contains('selected')) {
+                    selectedHosts.push(btn.dataset.host);
+                }
+            });
+            
+            return selectedHosts;
+        }
+
+        function parseDate(dateStr) {
+            if (!dateStr) return null;
+            
+            // 移除所有空白字符
+            dateStr = dateStr.replace(/\s/g, '');
+            
+            // 支援多種日期格式，特別處理Excel中的114.01.01格式
+            const patterns = [
+                /^(\d{3})\.(\d{1,2})\.(\d{1,2})$/,  // 114.01.01 (民國年點分隔)
+                /^(\d{4})\/(\d{1,2})\/(\d{1,2})$/,  // 2025/01/01
+                /^(\d{4})-(\d{1,2})-(\d{1,2})$/,   // 2025-01-01
+                /^(\d{3})\/(\d{1,2})\/(\d{1,2})$/,  // 114/01/01 (民國年)
+                /^(\d{3})-(\d{1,2})-(\d{1,2})$/,   // 114-01-01 (民國年)
+                /^0(\d{3})\/(\d{1,2})\/(\d{1,2})$/, // 0114/01/01 (民國年前加0)
+                /^0(\d{3})-(\d{1,2})-(\d{1,2})$/,  // 0114-01-01 (民國年前加0)
+                /^0(\d{3})\.(\d{1,2})\.(\d{1,2})$/  // 0114.01.01 (民國年前加0點分隔)
+            ];
+
+            for (let pattern of patterns) {
+                const match = dateStr.match(pattern);
+                if (match) {
+                    let year = parseInt(match[1]);
+                    const month = parseInt(match[2]);
+                    const day = parseInt(match[3]);
+
+                    // 如果是三位數年份，當作民國年處理（轉換為西元年）
+                    if (year < 1000) {
+                        year += 1911;
+                    }
+
+                    const date = new Date(year, month - 1, day);
+                    
+                    // 檢查日期有效性
+                    if (date.getFullYear() === year && date.getMonth() === month - 1 && date.getDate() === day) {
+                        return date;
+                    }
+                }
+            }
+
+            // 如果都不匹配，嘗試直接解析
+            const date = new Date(dateStr);
+            return isNaN(date.getTime()) ? null : date;
+        }
+
+        function handleFileUpload(event) {
+            const file = event.target.files[0];
+            if (!file) return;
+
+            const reader = new FileReader();
+            reader.onload = function(e) {
+                try {
+                    const data = new Uint8Array(e.target.result);
+                    const workbook = XLSX.read(data, { type: 'array' });
+                    const firstSheet = workbook.Sheets[workbook.SheetNames[0]];
+                    const jsonData = XLSX.utils.sheet_to_json(firstSheet);
+                    
+                    processData(jsonData);
+                    showSuccess('檔案載入成功！');
+                } catch (error) {
+                    showError('檔案讀取失敗：' + error.message);
+                }
+            };
+            reader.readAsArrayBuffer(file);
+        }
+
+        function loadSampleData() {
+            // Generate sample data for demonstration
+            const sampleData = generateSampleData();
+            processData(sampleData);
+            showSuccess('示例資料載入成功！');
+        }
+
+        function generateSampleData() {
+            const stations = ['寶島', '中廣', '港都', '飛碟', '好事', '正聲', 'ICRT', '警廣'];
+            const products = ['瑪卡', '亮晶睛', '黑瑪英雄', '益生菌', '膠原蛋白', '葉黃素', '維他命C', '蜂膠', '魚油', '鈣片'];
+            const hosts = {
+                '寶島': ['汪潔民', '大倫'],
+                '中廣': ['吳總', '陳醫師'],
+                '港都': ['李老師', '張教授'],
+                '飛碟': ['劉主持', '林老師'],
+                '好事': ['黃醫師', '謝老師'],
+                '正聲': ['周主播', '許教授'],
+                'ICRT': ['John', 'Mary'],
+                '警廣': ['警官王', '隊長李']
+            };
+            const types = ['廣告', '專訪', '代言', '活動'];
+            const playTypes = ['現場', '首播', '預錄', '重播'];
+            
+            const data = [];
+            for (let i = 0; i < 500; i++) {
+                const station = stations[Math.floor(Math.random() * stations.length)];
+                const stationHosts = hosts[station];
+                const host = stationHosts[Math.floor(Math.random() * stationHosts.length)];
+                
+                const callsIn = Math.floor(Math.random() * 100) + 10;
+                const dealsCount = Math.floor(callsIn * (Math.random() * 0.3 + 0.1));
+                const unitPrice = Math.floor(Math.random() * 5000) + 500;
+                
+                // 生成不同格式的日期，特別是114.01.01格式
+                const rocYear = 113 + Math.floor(Math.random() * 2); // 113或114年
+                const month = Math.floor(Math.random() * 12) + 1;
+                const day = Math.floor(Math.random() * 28) + 1;
+                
+                const dateFormats = [
+                    `${rocYear}.${String(month).padStart(2, '0')}.${String(day).padStart(2, '0')}`, // 主要格式
+                    `${rocYear}/${String(month).padStart(2, '0')}/${String(day).padStart(2, '0')}`,
+                    `0${rocYear}/${String(month).padStart(2, '0')}/${String(day).padStart(2, '0')}`,
+                    `${rocYear + 1911}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`
+                ];
+                
+                data.push({
+                    '日期': dateFormats[Math.floor(Math.random() * dateFormats.length)],
+                    '電台': station,
+                    '時段': String(Math.floor(Math.random() * 24)).padStart(2, '0') + ':' + ['00', '30'][Math.floor(Math.random() * 2)],
+                    '產品': products[Math.floor(Math.random() * products.length)],
+                    '主特人': host,
+                    '類別': types[Math.floor(Math.random() * types.length)],
+                    '播放類型': playTypes[Math.floor(Math.random() * playTypes.length)],
+                    '進線單量': callsIn,
+                    '成交單量': dealsCount,
+                    '成交金額': dealsCount * unitPrice,
+                    '前次單量': Math.floor(Math.random() * 50),
+                    '備註': Math.random() > 0.7 ? '促銷活動' : ''
+                });
+            }
+            return data;
+        }
+
+        function processData(data) {
+            rawData = data;
+            filteredData = [...data];
+            
+            // 建立完整的選項清單
+            allStations = [...new Set(rawData.map(row => row['電台'] || row.station))].filter(Boolean);
+            allProducts = [...new Set(rawData.map(row => row['產品'] || row.product))].filter(Boolean);
+            allHosts = [...new Set(rawData.map(row => row['主特人'] || row.host))].filter(Boolean);
+            
+            // 建立三層對應關係
+            buildMappingRelationships();
+            
+            // 初始化可用主持人和產品列表為所有項目
+            availableHosts = [...allHosts];
+            availableProducts = [...allProducts];
+            
+            updateDataStatus();
+            populateFilters();
+            updateDashboard();
+            createCharts();
+            updateTables();
+            
+            document.getElementById('filterCards').classList.remove('hidden');
+            document.getElementById('kpiDashboard').classList.remove('hidden');
+            document.getElementById('mainContent').classList.remove('hidden');
+        }
+
+        function buildMappingRelationships() {
+            stationHostMapping = {};
+            stationProductMapping = {};
+            hostProductMapping = {};
+            
+            // 從原始資料中建立對應關係
+            rawData.forEach(row => {
+                const station = row['電台'] || row.station;
+                const host = row['主特人'] || row.host;
+                const product = row['產品'] || row.product;
+                
+                // 電台-主持人對應
+                if (station && host) {
+                    if (!stationHostMapping[station]) {
+                        stationHostMapping[station] = new Set();
+                    }
+                    stationHostMapping[station].add(host);
+                }
+                
+                // 電台-產品對應
+                if (station && product) {
+                    if (!stationProductMapping[station]) {
+                        stationProductMapping[station] = new Set();
+                    }
+                    stationProductMapping[station].add(product);
+                }
+                
+                // 主持人-產品對應
+                if (host && product) {
+                    if (!hostProductMapping[host]) {
+                        hostProductMapping[host] = new Set();
+                    }
+                    hostProductMapping[host].add(product);
+                }
+            });
+            
+            // 將Set轉換為Array
+            Object.keys(stationHostMapping).forEach(station => {
+                stationHostMapping[station] = Array.from(stationHostMapping[station]);
+            });
+            
+            Object.keys(stationProductMapping).forEach(station => {
+                stationProductMapping[station] = Array.from(stationProductMapping[station]);
+            });
+            
+            Object.keys(hostProductMapping).forEach(host => {
+                hostProductMapping[host] = Array.from(hostProductMapping[host]);
+            });
+        }
+
+        function updateDataStatus() {
+            document.getElementById('dataStatus').textContent = `已載入 ${rawData.length} 筆資料`;
+            document.getElementById('lastUpdate').textContent = `更新時間：${new Date().toLocaleString('zh-TW')}`;
+        }
+
+        function populateFilters() {
+            populateStationButtons(allStations);
+            populateProductButtons(availableProducts);
+            populateHostButtons(availableHosts);
+        }
+
+        function populateStationButtons(stations) {
+            const container = document.getElementById('stationButtons');
+            container.innerHTML = '';
+
+            // 先加入「全部」按鈕
+            const allButton = document.createElement('button');
+            allButton.className = 'station-btn all-btn selected';
+            allButton.textContent = '全部';
+            allButton.dataset.station = 'all';
+            
+            allButton.addEventListener('click', function(e) {
+                e.preventDefault();
+                e.stopPropagation();
+                handleStationAllClick();
+            });
+            
+            container.appendChild(allButton);
+
+            // 加入各電台按鈕
+            stations.forEach(station => {
+                const button = document.createElement('button');
+                button.className = 'station-btn';
+                button.textContent = station;
+                button.dataset.station = station;
+                
+                button.addEventListener('click', function(e) {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    handleStationClick(station, this);
+                });
+                
+                container.appendChild(button);
+            });
+
+            // 預設選擇全部
+            selectedStations = [...stations];
+        }
+
+        function populateProductButtons(products) {
+            const container = document.getElementById('productButtons');
+            container.innerHTML = '';
+
+            // 先加入「全部」按鈕
+            const allButton = document.createElement('button');
+            allButton.className = 'product-btn all-btn selected';
+            allButton.textContent = '全部';
+            allButton.dataset.product = 'all';
+            
+            allButton.addEventListener('click', function(e) {
+                e.preventDefault();
+                e.stopPropagation();
+                toggleAllProducts(this);
+            });
+            
+            container.appendChild(allButton);
+
+            // 加入各產品按鈕
+            products.forEach(product => {
+                const button = document.createElement('button');
+                button.className = 'product-btn';
+                button.textContent = product;
+                button.dataset.product = product;
+                
+                button.addEventListener('click', function(e) {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    toggleProductSelection(product, this);
+                });
+                
+                container.appendChild(button);
+            });
+
+            // 預設選擇全部
+            selectedProducts = [...products];
+        }
+
+        function populateHostButtons(hosts) {
+            const container = document.getElementById('hostButtons');
+            container.innerHTML = '';
+
+            // 先加入「全部」按鈕
+            const allButton = document.createElement('button');
+            allButton.className = 'host-btn all-btn selected';
+            allButton.textContent = '全部';
+            allButton.dataset.host = 'all';
+            
+            allButton.addEventListener('click', function(e) {
+                e.preventDefault();
+                e.stopPropagation();
+                handleHostAllClick(this);
+            });
+            
+            container.appendChild(allButton);
+
+            // 加入各主持人按鈕
+            hosts.forEach(host => {
+                const button = document.createElement('button');
+                button.className = 'host-btn';
+                button.textContent = host;
+                button.dataset.host = host;
+                
+                button.addEventListener('click', function(e) {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    handleHostClick(host, this);
+                });
+                
+                container.appendChild(button);
+            });
+
+            // 預設選擇全部
+            selectedHosts = [...hosts];
+        }
+
+        function handleStationAllClick() {
+            // 點選電台「全部」時
+            const allButton = document.querySelector('[data-station="all"]');
+            allButton.classList.add('selected');
+            selectedStations = [...allStations];
+            
+            // 取消其他電台的選擇
+            document.querySelectorAll('.station-btn:not(.all-btn)').forEach(btn => {
+                btn.classList.remove('selected');
+            });
+
+            // 更新主持人和產品選項 - 如果不是關鍵字模式才更新
+            if (!isKeywordMode) {
+                updateHostOptionsForStationChange();
+                updateProductOptionsForChange();
+            }
+        }
+
+        function handleStationClick(station, button) {
+            // 電台個別選擇的切換邏輯
+            const allButton = document.querySelector('[data-station="all"]');
+            
+            if (button.classList.contains('selected')) {
+                // 取消選擇此電台
+                button.classList.remove('selected');
+                const index = selectedStations.indexOf(station);
+                if (index > -1) {
+                    selectedStations.splice(index, 1);
+                }
+            } else {
+                // 選擇此電台
+                button.classList.add('selected');
+                if (!selectedStations.includes(station)) {
+                    selectedStations.push(station);
+                }
+                
+                // 如果選擇了個別電台，取消「全部」的選擇
+                if (allButton) {
+                    allButton.classList.remove('selected');
+                }
+            }
+
+            // 更新主持人和產品選項 - 如果不是關鍵字模式才更新
+            if (!isKeywordMode) {
+                updateHostOptionsForStationChange();
+                updateProductOptionsForChange();
+            }
+        }
+
+        function handleHostAllClick(allButton) {
+            // 點選主持人全部時，全部變藍色底，其他已選的主持人變白色底
+            allButton.classList.add('selected');
+            selectedHosts = [...availableHosts];
+            
+            // 取消其他主持人的選擇
+            document.querySelectorAll('.host-btn:not(.all-btn)').forEach(btn => {
+                btn.classList.remove('selected');
+            });
+
+            // 主持人選擇「全部」時，產品恢復以電台為主的篩選
+            updateProductOptionsForChange();
+        }
+
+        function handleHostClick(host, button) {
+            const allButton = document.querySelector('[data-host="all"]');
+            
+            if (button.classList.contains('selected')) {
+                // 取消選擇此主持人
+                button.classList.remove('selected');
+                const index = selectedHosts.indexOf(host);
+                if (index > -1) {
+                    selectedHosts.splice(index, 1);
+                }
+            } else {
+                // 選擇此主持人
+                button.classList.add('selected');
+                if (!selectedHosts.includes(host)) {
+                    selectedHosts.push(host);
+                }
+                
+                // 如果選擇了個別主持人，取消「全部」的選擇
+                if (allButton) {
+                    allButton.classList.remove('selected');
+                }
+            }
+
+            // 主持人有個別選取時，產品以主持人為優先來過濾
+            updateProductOptionsForChange();
+        }
+
+        function updateHostOptionsForStationChange() {
+            // 如果處於關鍵字模式，不進行電台篩選
+            if (isKeywordMode) {
+                return;
+            }
+
+            const currentSelectedStations = getSelectedStations();
+            
+            if (isAllStationsSelected() || currentSelectedStations.length === 0) {
+                // 如果選擇了「全部」電台或沒有選擇任何電台，顯示所有主持人
+                availableHosts = [...allHosts];
+            } else {
+                // 只顯示選定電台的主持人
+                const hostsSet = new Set();
+                currentSelectedStations.forEach(station => {
+                    if (stationHostMapping[station]) {
+                        stationHostMapping[station].forEach(host => {
+                            hostsSet.add(host);
+                        });
+                    }
+                });
+                availableHosts = Array.from(hostsSet);
+            }
+            
+            // 重新生成主持人按鈕
+            populateHostButtons(availableHosts);
+            
+            // 自動選中「全部」主持人
+            const hostAllButton = document.querySelector('[data-host="all"]');
+            if (hostAllButton) {
+                hostAllButton.classList.add('selected');
+            }
+            
+            selectedHosts = [...availableHosts];
+        }
+
+        function updateProductOptionsForChange() {
+            // 實現三層聯動邏輯
+            let newAvailableProducts = [];
+            
+            // 優先級判斷：主持人有個別選取時，以主持人為優先
+            const currentSelectedHosts = getSelectedHosts();
+            const isHostAllSelected = isAllHostsSelected();
+            
+            if (!isHostAllSelected && currentSelectedHosts.length > 0) {
+                // 主持人有個別選取時，產品以主持人為優先進行過濾
+                const productsSet = new Set();
+                currentSelectedHosts.forEach(host => {
+                    if (hostProductMapping[host]) {
+                        hostProductMapping[host].forEach(product => {
+                            productsSet.add(product);
+                        });
+                    }
+                });
+                newAvailableProducts = Array.from(productsSet);
+            } else {
+                // 主持人選「全部」時，產品恢復以電台為主的篩選條件
+                const currentSelectedStations = getSelectedStations();
+                
+                if (isAllStationsSelected() || currentSelectedStations.length === 0) {
+                    // 如果選擇了「全部」電台，顯示所有產品
+                    newAvailableProducts = [...allProducts];
+                } else {
+                    // 只顯示選定電台的產品
+                    const productsSet = new Set();
+                    currentSelectedStations.forEach(station => {
+                        if (stationProductMapping[station]) {
+                            stationProductMapping[station].forEach(product => {
+                                productsSet.add(product);
+                            });
+                        }
+                    });
+                    newAvailableProducts = Array.from(productsSet);
+                }
+            }
+            
+            // 更新可用產品列表並重新生成產品按鈕
+            availableProducts = newAvailableProducts;
+            populateProductButtons(availableProducts);
+            
+            // 自動選中「全部」產品
+            const productAllButton = document.querySelector('[data-product="all"]');
+            if (productAllButton) {
+                productAllButton.classList.add('selected');
+            }
+            
+            selectedProducts = [...availableProducts];
+        }
+
+        function toggleAllProducts(allButton) {
+            // 點選全部時，全部變藍色底，其他已選的產品變白色底
+            allButton.classList.add('selected');
+            selectedProducts = [...availableProducts];
+            
+            // 取消其他產品的選擇
+            document.querySelectorAll('.product-btn:not(.all-btn)').forEach(btn => {
+                btn.classList.remove('selected');
+            });
+        }
+
+        function toggleProductSelection(product, button) {
+            const allButton = document.querySelector('[data-product="all"]');
+            
+            if (button.classList.contains('selected')) {
+                // 取消選擇此產品
+                button.classList.remove('selected');
+                const index = selectedProducts.indexOf(product);
+                if (index > -1) {
+                    selectedProducts.splice(index, 1);
+                }
+            } else {
+                // 選擇此產品
+                button.classList.add('selected');
+                if (!selectedProducts.includes(product)) {
+                    selectedProducts.push(product);
+                }
+                
+                // 如果選擇了個別產品，取消「全部」的選擇
+                if (allButton) {
+                    allButton.classList.remove('selected');
+                }
+            }
+        }
+
+        function updateDashboard() {
+            const totalCalls = filteredData.reduce((sum, row) => sum + (row['進線單量'] || row.callsIn || 0), 0);
+            const totalDeals = filteredData.reduce((sum, row) => sum + (row['成交單量'] || row.dealsCount || 0), 0);
+            const totalAmount = filteredData.reduce((sum, row) => sum + (row['成交金額'] || row.amount || 0), 0);
+            const totalRate = totalCalls > 0 ? (totalDeals / totalCalls * 100).toFixed(1) : 0;
+
+            document.getElementById('totalCalls').textContent = totalCalls.toLocaleString();
+            document.getElementById('totalDeals').textContent = totalDeals.toLocaleString();
+            document.getElementById('totalAmount').textContent = '$' + totalAmount.toLocaleString();
+            document.getElementById('totalRate').textContent = totalRate + '%';
+        }
+
+        function createCharts() {
+            createStationChart();
+            createProductChart();
+            createTrendChart();
+            createConversionChart();
+        }
+
+        function createStationChart() {
+            const ctx = document.getElementById('stationChart').getContext('2d');
+            
+            if (charts.station) {
+                charts.station.destroy();
+            }
+
+            const stationData = {};
+            filteredData.forEach(row => {
+                const station = row['電台'] || row.station;
+                const calls = row['進線單量'] || row.callsIn || 0;
+                const deals = row['成交單量'] || row.dealsCount || 0;
+                
+                if (!stationData[station]) {
+                    stationData[station] = { calls: 0, deals: 0 };
+                }
+                stationData[station].calls += calls;
+                stationData[station].deals += deals;
+            });
+
+            const stations = Object.keys(stationData);
+            const callsData = stations.map(station => stationData[station].calls);
+            const dealsData = stations.map(station => stationData[station].deals);
+
+            charts.station = new Chart(ctx, {
+                type: 'bar',
+                data: {
+                    labels: stations,
+                    datasets: [{
+                        label: '進線單量',
+                        data: callsData,
+                        backgroundColor: 'rgba(59, 130, 246, 0.6)',
+                        borderColor: 'rgba(59, 130, 246, 1)',
+                        borderWidth: 1
+                    }, {
+                        label: '成交單量',
+                        data: dealsData,
+                        backgroundColor: 'rgba(34, 197, 94, 0.6)',
+                        borderColor: 'rgba(34, 197, 94, 1)',
+                        borderWidth: 1
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: {
+                        legend: {
+                            display: true,
+                            position: 'top'
+                        }
+                    },
+                    scales: {
+                        y: {
+                            beginAtZero: true
+                        }
+                    }
+                }
+            });
+        }
+
+        function createProductChart() {
+            const ctx = document.getElementById('productChart').getContext('2d');
+            
+            if (charts.product) {
+                charts.product.destroy();
+            }
+
+            const productData = {};
+            filteredData.forEach(row => {
+                const product = row['產品'] || row.product;
+                const amount = row['成交金額'] || row.amount || 0;
+                
+                if (!productData[product]) {
+                    productData[product] = 0;
+                }
+                productData[product] += amount;
+            });
+
+            const sortedProducts = Object.entries(productData)
+                .sort(([,a], [,b]) => b - a)
+                .slice(0, 10);
+
+            charts.product = new Chart(ctx, {
+                type: 'doughnut',
+                data: {
+                    labels: sortedProducts.map(([product]) => product),
+                    datasets: [{
+                        data: sortedProducts.map(([, amount]) => amount),
+                        backgroundColor: [
+                            '#3B82F6', '#10B981', '#F59E0B', '#EF4444', '#8B5CF6',
+                            '#06B6D4', '#84CC16', '#F97316', '#EC4899', '#6B7280'
+                        ]
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: {
+                        legend: {
+                            position: 'right'
+                        }
+                    }
+                }
+            });
+        }
+
+        function createTrendChart() {
+            const ctx = document.getElementById('trendChart').getContext('2d');
+            
+            if (charts.trend) {
+                charts.trend.destroy();
+            }
+
+            const dailyData = {};
+            filteredData.forEach(row => {
+                const dateStr = row['日期'] || row.date;
+                const date = parseDate(dateStr);
+                if (date) {
+                    const dateKey = date.toISOString().split('T')[0];
+                    const deals = row['成交單量'] || row.dealsCount || 0;
+                    
+                    if (!dailyData[dateKey]) {
+                        dailyData[dateKey] = 0;
+                    }
+                    dailyData[dateKey] += deals;
+                }
+            });
+
+            const sortedDates = Object.keys(dailyData).sort();
+            const dealsData = sortedDates.map(date => dailyData[date]);
+
+            charts.trend = new Chart(ctx, {
+                type: 'line',
+                data: {
+                    labels: sortedDates.slice(-30), // Show last 30 days
+                    datasets: [{
+                        label: '每日成交量',
+                        data: dealsData.slice(-30),
+                        borderColor: 'rgba(139, 92, 246, 1)',
+                        backgroundColor: 'rgba(139, 92, 246, 0.1)',
+                        tension: 0.4,
+                        fill: true
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: {
+                        legend: {
+                            display: false
+                        }
+                    },
+                    scales: {
+                        x: {
+                            display: true,
+                            ticks: {
+                                maxTicksLimit: 10
+                            }
+                        },
+                        y: {
+                            beginAtZero: true
+                        }
+                    }
+                }
+            });
+        }
+
+        function createConversionChart() {
+            const ctx = document.getElementById('conversionChart').getContext('2d');
+            
+            if (charts.conversion) {
+                charts.conversion.destroy();
+            }
+
+            const conversionData = {};
+            filteredData.forEach(row => {
+                const station = row['電台'] || row.station;
+                const calls = row['進線單量'] || row.callsIn || 0;
+                const deals = row['成交單量'] || row.dealsCount || 0;
+                
+                if (!conversionData[station]) {
+                    conversionData[station] = { calls: 0, deals: 0 };
+                }
+                conversionData[station].calls += calls;
+                conversionData[station].deals += deals;
+            });
+
+            const stations = Object.keys(conversionData);
+            const conversionRates = stations.map(station => {
+                const data = conversionData[station];
+                return data.calls > 0 ? (data.deals / data.calls * 100) : 0;
+            });
+
+            charts.conversion = new Chart(ctx, {
+                type: 'radar',
+                data: {
+                    labels: stations,
+                    datasets: [{
+                        label: '成交率 (%)',
+                        data: conversionRates,
+                        borderColor: 'rgba(236, 72, 153, 1)',
+                        backgroundColor: 'rgba(236, 72, 153, 0.2)',
+                        pointBackgroundColor: 'rgba(236, 72, 153, 1)',
+                        pointBorderColor: '#fff',
+                        pointHoverBackgroundColor: '#fff',
+                        pointHoverBorderColor: 'rgba(236, 72, 153, 1)'
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: {
+                        legend: {
+                            display: false
+                        }
+                    },
+                    scales: {
+                        r: {
+                            angleLines: {
+                                display: true
+                            },
+                            suggestedMin: 0,
+                            suggestedMax: Math.max(...conversionRates) * 1.2
+                        }
+                    }
+                }
+            });
+        }
+
+        function updateTables() {
+            updateTopProductsTable();
+            updateStationPerformanceTable();
+        }
+
+        function updateTopProductsTable() {
+            const productData = {};
+            filteredData.forEach(row => {
+                const product = row['產品'] || row.product;
+                const amount = row['成交金額'] || row.amount || 0;
+                const deals = row['成交單量'] || row.dealsCount || 0;
+                
+                if (!productData[product]) {
+                    productData[product] = { amount: 0, deals: 0 };
+                }
+                productData[product].amount += amount;
+                productData[product].deals += deals;
+            });
+
+            const sortedProducts = Object.entries(productData)
+                .sort(([,a], [,b]) => b.amount - a.amount)
+                .slice(0, 10);
+
+            const tbody = document.getElementById('topProductsTable');
+            tbody.innerHTML = '';
+
+            sortedProducts.forEach(([product, data], index) => {
+                const row = tbody.insertRow();
+                row.innerHTML = `
+                    <td class="px-2 py-1">${index + 1}</td>
+                    <td class="px-2 py-1">${product}</td>
+                    <td class="px-2 py-1 text-right">$${data.amount.toLocaleString()}</td>
+                    <td class="px-2 py-1 text-right">${data.deals.toLocaleString()}</td>
+                `;
+            });
+        }
+
+        function updateStationPerformanceTable() {
+            const stationData = {};
+            filteredData.forEach(row => {
+                const station = row['電台'] || row.station;
+                const calls = row['進線單量'] || row.callsIn || 0;
+                const deals = row['成交單量'] || row.dealsCount || 0;
+                
+                if (!stationData[station]) {
+                    stationData[station] = { calls: 0, deals: 0 };
+                }
+                stationData[station].calls += calls;
+                stationData[station].deals += deals;
+            });
+
+            const tbody = document.getElementById('stationPerformanceTable');
+            tbody.innerHTML = '';
+
+            Object.entries(stationData).forEach(([station, data]) => {
+                const rate = data.calls > 0 ? (data.deals / data.calls * 100).toFixed(1) : 0;
+                const row = tbody.insertRow();
+                row.innerHTML = `
+                    <td class="px-2 py-1">${station}</td>
+                    <td class="px-2 py-1 text-right">${data.calls.toLocaleString()}</td>
+                    <td class="px-2 py-1 text-right">${data.deals.toLocaleString()}</td>
+                    <td class="px-2 py-1 text-right">${rate}%</td>
+                `;
+            });
+        }
+
+        function getDateRange() {
+            let startDate = null;
+            let endDate = null;
+
+            if (currentDateMode === 'day') {
+                const startDateStr = document.getElementById('startDateDay').value;
+                const endDateStr = document.getElementById('endDateDay').value;
+                startDate = parseDate(startDateStr);
+                endDate = parseDate(endDateStr);
+            } else if (currentDateMode === 'year') {
+                const startYearStr = document.getElementById('startDateYear').value;
+                const endYearStr = document.getElementById('endDateYear').value;
+                if (startYearStr) {
+                    const year = parseInt(startYearStr) + (parseInt(startYearStr) < 1000 ? 1911 : 0);
+                    startDate = new Date(year, 0, 1);
+                }
+                if (endYearStr) {
+                    const year = parseInt(endYearStr) + (parseInt(endYearStr) < 1000 ? 1911 : 0);
+                    endDate = new Date(year, 11, 31);
+                }
+            } else if (currentDateMode === 'month') {
+                const startMonthStr = document.getElementById('startDateMonth').value;
+                const endMonthStr = document.getElementById('endDateMonth').value;
+                
+                if (startMonthStr) {
+                    const parts = startMonthStr.split('.');
+                    if (parts.length === 2) {
+                        let year = parseInt(parts[0]);
+                        const month = parseInt(parts[1]);
+                        if (year < 1000) year += 1911;
+                        startDate = new Date(year, month - 1, 1);
+                    }
+                }
+                if (endMonthStr) {
+                    const parts = endMonthStr.split('.');
+                    if (parts.length === 2) {
+                        let year = parseInt(parts[0]);
+                        const month = parseInt(parts[1]);
+                        if (year < 1000) year += 1911;
+                        endDate = new Date(year, month, 0); // 月末
+                    }
+                }
+            } else if (currentDateMode === 'week') {
+                const startWeekStr = document.getElementById('startDateWeek').value;
+                const endWeekStr = document.getElementById('endDateWeek').value;
+                startDate = parseDate(startWeekStr);
+                endDate = parseDate(endWeekStr);
+            }
+
+            return { startDate, endDate };
+        }
+
+        function applyFilters() {
+            const { startDate, endDate } = getDateRange();
+            const keyword = document.getElementById('keywordSearch').value.toLowerCase();
+
+            // 更新選擇狀態
+            selectedStations = getSelectedStations();
+            selectedProducts = getSelectedProducts();
+            selectedHosts = getSelectedHosts();
+
+            filteredData = rawData.filter(row => {
+                const rowDateStr = row['日期'] || row.date;
+                const rowDate = parseDate(rowDateStr);
+                const rowStation = row['電台'] || row.station;
+                const rowProduct = row['產品'] || row.product;
+                const rowHost = row['主特人'] || row.host;
+                const rowNote = (row['備註'] || row.note || '').toLowerCase();
+
+                let matchesDate = true;
+                if (rowDate) {
+                    if (startDate && rowDate < startDate) matchesDate = false;
+                    if (endDate && rowDate > endDate) matchesDate = false;
+                }
+
+                let matchesStation = selectedStations.length === 0 || selectedStations.includes(rowStation);
+                let matchesProduct = selectedProducts.length === 0 || selectedProducts.includes(rowProduct);
+                let matchesHost = selectedHosts.length === 0 || selectedHosts.includes(rowHost);
+                
+                // 關鍵字搜尋邏輯：搜尋備註和產品名稱
+                let matchesKeyword = !keyword || 
+                    rowNote.includes(keyword) || 
+                    (rowProduct || '').toLowerCase().includes(keyword) ||
+                    (rowHost || '').toLowerCase().includes(keyword);
+
+                return matchesDate && matchesStation && matchesProduct && matchesHost && matchesKeyword;
+            });
+
+            updateDashboard();
+            createCharts();
+            updateTables();
+            
+            // 生成並顯示篩選摘要
+            generateFilterSummary();
+            
+            // 摺疊篩選區域，顯示摘要
+            isFilterCollapsed = true;
+            document.getElementById('filterCards').classList.add('hidden');
+            document.getElementById('filterSummary').classList.remove('hidden');
+            
+            showSuccess('篩選已套用');
+        }
+
+        function resetFilters() {
+            // 重置關鍵字模式
+            isKeywordMode = false;
+            
+            // 重置日期篩選
+            setTodayDefaults();
+            
+            // 重置電台選擇 - 預設全部
+            document.querySelectorAll('.station-btn').forEach(btn => {
+                if (btn.dataset.station === 'all') {
+                    btn.classList.add('selected');
+                } else {
+                    btn.classList.remove('selected');
+                }
+            });
+            
+            // 重置產品選擇 - 預設全部
+            document.querySelectorAll('.product-btn').forEach(btn => {
+                if (btn.dataset.product === 'all') {
+                    btn.classList.add('selected');
+                } else {
+                    btn.classList.remove('selected');
+                }
+            });
+
+            // 重置主持人選擇 - 預設全部
+            document.querySelectorAll('.host-btn').forEach(btn => {
+                if (btn.dataset.host === 'all') {
+                    btn.classList.add('selected');
+                } else {
+                    btn.classList.remove('selected');
+                }
+            });
+            
+            // 重新設置選擇的電台、產品、主持人
+            selectedStations = [...allStations];
+            selectedProducts = [...allProducts];
+            selectedHosts = [...allHosts];
+            availableHosts = [...allHosts];
+            availableProducts = [...allProducts];
+            
+            // 重置其他篩選器
+            document.getElementById('keywordSearch').value = '';
+
+            // 重置到日模式
+            switchDateMode('day');
+
+            // 重新生成篩選按鈕
+            populateFilters();
+
+            filteredData = [...rawData];
+            updateDashboard();
+            createCharts();
+            updateTables();
+            showSuccess('篩選已重置');
+        }
+
+        function exportToExcel() {
+            if (filteredData.length === 0) {
+                showError('沒有資料可匯出');
+                return;
+            }
+
+            const ws = XLSX.utils.json_to_sheet(filteredData);
+            const wb = XLSX.utils.book_new();
+            XLSX.utils.book_append_sheet(wb, ws, '通話資料');
+            XLSX.writeFile(wb, `通話資料分析_${new Date().toISOString().split('T')[0]}.xlsx`);
+            showSuccess('Excel檔案已匯出');
+        }
+
+        function exportToCSV() {
+            if (filteredData.length === 0) {
+                showError('沒有資料可匯出');
+                return;
+            }
+
+            const ws = XLSX.utils.json_to_sheet(filteredData);
+            const csv = XLSX.utils.sheet_to_csv(ws);
+            const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+            const link = document.createElement('a');
+            const url = URL.createObjectURL(blob);
+            link.setAttribute('href', url);
+            link.setAttribute('download', `通話資料分析_${new Date().toISOString().split('T')[0]}.csv`);
+            link.style.visibility = 'hidden';
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+            showSuccess('CSV檔案已匯出');
+        }
+
+        function showSuccess(message) {
+            // Simple toast notification
+            const toast = document.createElement('div');
+            toast.className = 'fixed top-4 right-4 bg-green-500 text-white px-4 py-2 rounded shadow-lg z-50';
+            toast.textContent = message;
+            document.body.appendChild(toast);
+            setTimeout(() => {
+                if (document.body.contains(toast)) {
+                    document.body.removeChild(toast);
+                }
+            }, 3000);
+        }
+
+        function showError(message) {
+            // Simple error notification
+            const toast = document.createElement('div');
+            toast.className = 'fixed top-4 right-4 bg-red-500 text-white px-4 py-2 rounded shadow-lg z-50';
+            toast.textContent = message;
+            document.body.appendChild(toast);
+            setTimeout(() => {
+                if (document.body.contains(toast)) {
+                    document.body.removeChild(toast);
+                }
+            }, 3000);
+        }
+    </script>
+</body>
+</html>
